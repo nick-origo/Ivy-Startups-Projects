@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Team project tracker</title>
+<meta name="claude:search" content="A shared Gantt chart for a small team to track projects and their steps. People add projects and steps with start and end dates and a person in charge, then tick steps off. Finished work turns gray.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f6f8;--card:#fff;--ink:#172b3a;--mute:#5d707e;--line:#d6dfe5;--bar:#14798a;--late:#c2541b;--done:#e4e8eb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101b23;--card:#172530;--ink:#e6eef3;--mute:#98abb8;--line:#2d414f;--bar:#4fb6c6;--late:#f08a50;--done:#26333c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101b23;--card:#172530;--ink:#e6eef3;--mute:#98abb8;--line:#2d414f;--bar:#4fb6c6;--late:#f08a50;--done:#26333c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Figtree,system-ui,sans-serif;padding:20px}
+h1{margin:0 0 14px;font-size:26px}
+input,button{font:inherit;color:inherit;border:1px solid transparent;border-radius:4px;background:transparent;padding:5px 6px}
+input:not([type=checkbox]):hover,input:focus{border-color:var(--line)}
+button{border-color:var(--line);background:var(--card);cursor:pointer}
+:focus-visible{outline:2px solid var(--bar)}
+#new{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#new input{border-color:var(--line);background:var(--card);min-width:240px}
+#overview{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-width:170px;text-align:left}
+.chip b{display:block}.chip progress{width:100%;height:6px;accent-color:var(--bar)}
+.chip.complete{background:var(--done);color:var(--mute)}
+.late{color:var(--late);font-weight:600}
+#status{color:var(--mute);min-height:20px}
+.wrap{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;white-space:nowrap}
+th,td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:middle}
+th{font-weight:600;color:var(--mute)}
+tbody{border-bottom:3px solid var(--line)}
+td.name{vertical-align:top;background:var(--card);min-width:200px}
+td.name input{font-weight:700;width:100%}
+.del{font-size:12px;color:var(--mute);border:0;background:none}
+tr.done td:not(.name),tbody.complete td{background:var(--done);color:var(--mute)}
+tr.done .step{text-decoration:line-through}
+tr.done .fill,tbody.complete .fill{background:var(--mute)}
+.chart{padding:8px 10px;min-width:780px}
+.line{display:grid;grid-template-columns:170px 120px 1fr;gap:8px;align-items:center;height:24px;border-bottom:1px solid var(--line)}
+.line.done{background:var(--done);color:var(--mute)}
+.line.head{font-size:12px;color:var(--mute);font-weight:600}
+.grid{position:absolute;top:0;bottom:0;border-left:1px solid var(--line)}
+.line .tick{top:3px}
+.line span:first-child{overflow:hidden;text-overflow:ellipsis}
+.track{position:relative;height:100%}
+.track .fill{top:4px;height:14px;min-width:3px}
+.fill.fin{background:var(--mute)}
+.start{position:absolute;top:0;bottom:0;border-left:2px dashed var(--ink);opacity:.5}
+.gantt{padding:0;position:relative;height:36px}
+.fill{position:absolute;top:10px;height:16px;border-radius:3px;background:var(--bar)}
+.fill.over{background:var(--late)}
+.today{position:absolute;top:0;bottom:0;width:2px;background:var(--late);opacity:.6}
+.tick{position:absolute;top:8px;font-size:12px;border-left:1px solid var(--line);padding-left:3px}
+th.gantt{height:36px}
+</style></head><body>
+<h1>Team project tracker</h1>
+<form id="new" onsubmit="return false"><input id="pname" placeholder="New project name" aria-label="New project name" maxlength="80"><label>Start date <input id="pstart" type="date"></label><button id="add" type="submit" disabled>Create project</button></form>
+<div id="overview"></div>
+<div id="status" role="status">Loading projects…</div>
+<div class="wrap"><table><thead><tr><th>Project</th><th>Step</th><th>Start date</th><th>End date</th><th>Person in charge</th><th>Done</th></tr></thead></table></div>
+<datalist id="people"></datalist>
+<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js"></script>
+<script>
+// STEP: replace these values with the ones Firebase gives you
+const firebaseConfig={
+  apiKey:"PASTE_HERE",
+  authDomain:"PASTE_HERE",
+  projectId:"PASTE_HERE",
+  appId:"PASTE_HERE"
+};
+(async()=>{
+const $=id=>document.getElementById(id),table=document.querySelector('table');
+const el=(t,p={})=>Object.assign(document.createElement(t),p);
+const DAY=864e5,PX=14;
+const num=s=>s?Date.parse(s+'T00:00:00Z')/DAY:null;
+const now=new Date(),today=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/DAY);
+const fmt=n=>new Date(n*DAY).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let projects=null,steps=null,db=null;
+const bodies={},rows={};
+const fail=()=>$('status').textContent='That change did not save. Check that you have edit access, then try again.';
+const write=(path,op,data)=>db.doc(path)[op](data).then(()=>$('status').textContent='').catch(fail);
+const stepsOf=id=>steps.filter(s=>s.projectId===id).sort((a,b)=>a.created-b.created);
+function confirmButton(label,action){
+  const b=el('button',{className:'del',textContent:label,type:'button'});let armed;
+  b.onclick=()=>{if(armed){clearTimeout(armed);action();return}
+    b.textContent='Click again to delete';armed=setTimeout(()=>{armed=0;b.textContent=label},3000)};
+  return b;
+}
+function makeBody(id){
+  const body=el('tbody'),cell=el('td',{className:'name'}),name=el('input',{ariaLabel:'Project name',maxLength:80});
+  name.onchange=()=>name.value.trim()&&write('projects/'+id,'update',{name:name.value.trim()});
+  const info=el('div'),start=el('input',{type:'date',ariaLabel:'Project start date'}),label=el('label',{textContent:'Start date '});
+  label.style.display='block';label.append(start);
+  start.onchange=()=>write('projects/'+id,'update',{start:start.value});
+  const chartRow=el('tr'),chart=el('td',{className:'chart',colSpan:6});
+  chartRow.append(cell,chart);
+  cell.append(name,label,info,confirmButton('Delete project',()=>{stepsOf(id).forEach(s=>write('steps/'+s.id,'delete'));write('projects/'+id,'delete')}));
+  const addRow=el('tr'),td=el('td',{colSpan:6}),text=el('input',{placeholder:'Add a step and press Enter',ariaLabel:'New step',maxLength:120});
+  const btn=el('button',{textContent:'Add step',type:'button'});
+  const add=()=>{const v=text.value.trim();if(!v)return;text.value='';
+    write('steps/'+uid(),'set',{projectId:id,name:v,start:'',end:'',person:'',done:false,created:Date.now()})};
+  btn.onclick=add;text.onkeydown=e=>{if(e.key==='Enter')add()};
+  td.append(text,btn);addRow.append(td);body.append(chartRow,addRow);table.append(body);
+  return{body,cell,name,info,addRow,start,chart};
+}
+function makeRow(id){
+  const tr=el('tr'),f={};
+  const field=(key,type,label)=>{
+    const td=el('td'),i=el('input',{type,ariaLabel:label});f[key]=i;td.append(i);tr.append(td);
+    i.onchange=()=>{const s=steps.find(x=>x.id===id),v=type==='checkbox'?i.checked:i.value,d={[key]:v};
+      if(key==='start'&&v&&s.end&&s.end<v)d.end=v;
+      if(key==='end'&&v&&s.start&&v<s.start)d.start=v;
+      write('steps/'+id,'update',d)};
+    return td;
+  };
+  field('name','text','Step').append(confirmButton('✕',()=>write('steps/'+id,'delete')));
+  f.name.className='step';
+  field('start','date','Start date');field('end','date','End date');
+  field('person','text','Person in charge');f.person.setAttribute('list','people');
+  field('done','checkbox','Step completed');
+  return{tr,f};
+}
+const place=(parent,node,at)=>{if(parent.children[at]!==node)parent.insertBefore(node,parent.children[at]||null)};
+const set=(i,v)=>{if(i.type==='checkbox')i.checked=!!v;else if(document.activeElement!==i)i.value=v||''};
+function drawChart(target,p,mine){
+  const days=[p.start,...mine.flatMap(s=>[s.start,s.end])].map(num).filter(n=>n!==null);
+  if(!mine.length||!days.length){target.textContent='Add steps with dates to see this project’s chart.';return}
+  const from=Math.min(...days),to=Math.max(...days),span=to-from+1,pct=n=>n/span*100+'%';
+  const every=Math.max(1,Math.ceil(span/8)),ticks=[];
+  for(let d=from;d<=to;d+=every)ticks.push(d);
+  const head=el('div',{className:'line head'}),scale=el('div',{className:'track'});
+  head.append(el('span',{textContent:'Step'}),el('span',{textContent:'Start to end'}),scale);
+  for(const d of ticks){const t=el('span',{className:'tick',textContent:fmt(d)});t.style.left=pct(d-from);scale.append(t)}
+  scale.style.marginRight='44px';
+  const lines=mine.map(s=>{
+    const line=el('div',{className:'line'+(s.done?' done':'')}),track=el('div',{className:'track'});
+    const a=num(s.start),z=num(s.end);
+    const when=(a===null?'?':fmt(a))+' to '+(z===null?'?':fmt(z));
+    line.append(el('span',{textContent:s.name,title:s.name}),el('span',{textContent:a===null&&z===null?'No dates yet':when}),track);
+    track.style.marginRight='44px';
+    for(const d of ticks){const g=el('div',{className:'grid'});g.style.left=pct(d-from);track.append(g)}
+    if(p.start){const m=el('div',{className:'start',title:'Project start: '+fmt(num(p.start))});m.style.left=pct(num(p.start)-from);track.append(m)}
+    if(a!==null||z!==null){const x=a??z,y=z??a,bar=el('div',{className:'fill'+(s.done?' fin':z!==null&&z<today?' over':''),title:fmt(x)+' to '+fmt(y)});
+      bar.style.left=pct(x-from);bar.style.width=pct(y-x+1);track.append(bar)}
+    return line;
+  });
+  target.replaceChildren(head,...lines);
+}
+function render(){
+  if(!projects||!steps)return;
+  const list=[...projects].sort((a,b)=>a.created-b.created);
+  const chips=[];
+  for(const k in bodies)if(!list.some(p=>p.id===k)){bodies[k].body.remove();delete bodies[k]}
+  for(const k in rows)if(!steps.some(s=>s.id===k)){rows[k].tr.remove();delete rows[k]}
+  list.forEach((p,n)=>{
+    const b=bodies[p.id]||(bodies[p.id]=makeBody(p.id)),mine=stepsOf(p.id);
+    const done=mine.filter(s=>s.done).length,complete=mine.length>0&&done===mine.length;
+    const late=mine.filter(s=>!s.done&&s.end&&num(s.end)<today).length;
+    place(table,b.body,n+1);
+    mine.forEach((s,i)=>{
+      const r=rows[s.id]||(rows[s.id]=makeRow(s.id));place(b.body,r.tr,i+1);
+      for(const k in r.f)set(r.f[k],s[k]);
+      r.tr.className=s.done?'done':'';
+    });
+    place(b.body,b.addRow,mine.length+1);
+    b.cell.rowSpan=mine.length+2;
+    set(b.name,p.name);set(b.start,p.start);drawChart(b.chart,p,mine);
+    b.body.className=complete?'complete':'';
+    const summary=complete?'Completed':mine.length?done+' of '+mine.length+' steps done':'No steps yet';
+    b.info.textContent=summary;
+    const chip=el('button',{type:'button',className:'chip'+(complete?' complete':'')});
+    chip.append(el('b',{textContent:p.name}),el('progress',{max:mine.length||1,value:done}),el('div',{textContent:summary}));
+    if(late)chip.append(el('div',{className:'late',textContent:late+' overdue'}));
+    chip.onclick=()=>b.body.scrollIntoView({behavior:'smooth',block:'nearest'});
+    chips.push(chip);
+  });
+  $('overview').replaceChildren(...chips);
+  $('people').replaceChildren(...[...new Set(steps.map(s=>s.person).filter(Boolean))].map(v=>el('option',{value:v})));
+  $('status').textContent=list.length?'':'No projects yet. Name your first one above.';
+}
+const timer=setTimeout(()=>$('status').textContent='Projects have not loaded. Check your connection and that you are signed in.',10000);
+const stop=msg=>{clearTimeout(timer);$('status').textContent=msg};
+if(firebaseConfig.projectId==='PASTE_HERE')return stop('Setup needed: paste your Firebase settings into index.html.');
+const key=location.hash.slice(1);
+window.onhashchange=()=>location.reload();
+if(!/^[a-f0-9]{32}$/.test(key)){
+  const b=el('button',{type:'button',textContent:'Create a new team link'});
+  b.onclick=()=>{location.hash=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('')};
+  stop('Open the full team link to see your projects. Setting up for the first time? ');
+  $('status').append(b);return;
+}
+firebase.initializeApp(firebaseConfig);
+const fs=firebase.firestore(),base='teams/'+key+'/';
+db={doc:p=>fs.doc(base+p),collection:n=>fs.collection(base+n)};
+const listen=(name,assign)=>db.collection(name).onSnapshot(q=>{assign(q.docs.map(d=>({...d.data(),id:d.id})));if(projects&&steps)clearTimeout(timer);render()},()=>$('status').textContent='Could not load projects. Reload the page to try again.');
+listen('projects',v=>projects=v);listen('steps',v=>steps=v);
+$('add').disabled=false;
+$('add').onclick=()=>{const v=$('pname').value.trim();if(!v)return;const start=$('pstart').value;$('pname').value='';$('pstart').value='';write('projects/'+uid(),'set',{name:v,start,created:Date.now()})};
+})();
+</script></body></html>
