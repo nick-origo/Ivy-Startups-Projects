@@ -52,7 +52,7 @@ tr.done .fill,tbody.complete .fill{background:var(--mute)}
 .today{position:absolute;top:0;bottom:0;width:2px;background:var(--late);opacity:.6}
 .tick{position:absolute;top:8px;font-size:12px;border-left:1px solid var(--line);padding-left:3px}
 th.gantt{height:36px}
-@media (max-width:700px){
+@media (max-width:700px), (max-height:500px) and (pointer:coarse){
   body{padding:10px}
   input:not([type=checkbox]){font-size:16px;max-width:100%}
   #new input,#new label,#new button{width:100%;min-width:0}
