@@ -52,6 +52,29 @@ tr.done .fill,tbody.complete .fill{background:var(--mute)}
 .today{position:absolute;top:0;bottom:0;width:2px;background:var(--late);opacity:.6}
 .tick{position:absolute;top:8px;font-size:12px;border-left:1px solid var(--line);padding-left:3px}
 th.gantt{height:36px}
+@media (max-width:700px){
+  body{padding:10px}
+  input:not([type=checkbox]){font-size:16px;max-width:100%}
+  #new input,#new label,#new button{width:100%;min-width:0}
+  .wrap{overflow:visible}
+  table,tbody,tr,td{display:block;width:100%;white-space:normal}
+  thead{display:none}
+  td{border-right:0}
+  td.name{min-width:0}
+  td:nth-child(2):not(.chart)::before{content:"Start "}
+  td:nth-child(3)::before{content:"End "}
+  td:nth-child(4)::before{content:"In charge "}
+  td:nth-child(5)::before{content:"Done "}
+  tr:not(:first-child) td:first-child{border-top:3px solid var(--line)}
+  .step input{width:80%}
+  .chart{min-width:0}
+  .line{grid-template-columns:1fr auto;height:auto;padding:4px 0;gap:2px 8px}
+  .line span:first-child{white-space:normal;overflow-wrap:anywhere}
+  .track{grid-column:1/-1;height:18px}
+  .track .fill{top:2px}
+  .line.head>span{display:none}
+  .line.head .tick:nth-child(even){display:none}
+}
 </style></head><body>
 <h1>Team project tracker</h1>
 <form id="new" onsubmit="return false"><input id="pname" placeholder="New project name" aria-label="New project name" maxlength="80"><label>Start date <input id="pstart" type="date"></label><button id="add" type="submit" disabled>Create project</button></form>
